@@ -1,0 +1,83 @@
+portString = "\\\\.\\COM3" 
+baudRate = 9600
+
+function sysCall_init()
+    -- Motores principais
+    motorEsq = sim.getObject('/Cadeira_de_Rodas/motor_esquerdo')
+    motorDir = sim.getObject('/Cadeira_de_Rodas/motor_direito')
+    sensorL = sim.getObjectHandle('proxy_tras')
+    sensorR = sim.getObjectHandle('proxy_tras1')
+
+    -- Conex?o serial
+    SH = sim.serialOpen(portString, baudRate)
+    if (SH == -1) then
+        print('Porta nao aberta')
+    else
+        print('Porta aberta')
+    end
+
+    -- Constantes
+    cte = 10      -- velocidade base
+    giro = 0.08   -- velocidade do giro 
+    deadzone = 200 -- zona morta do joystick para evitar ru?do
+end
+
+function sysCall_actuation()
+    local rL, dL = sim.readProximitySensor(sensorL)  
+    local rR, dR = sim.readProximitySensor(sensorR)
+   print(rL,dL)
+   print(rR,dR)
+   --print(res2,dist2)
+   
+   if rL > 0 and dL < 0.2 or rR > 0 and dR < 0.2 then
+        -- Se detectar um obstaculo a menos de 0.2m, para a cadeira de rodas
+        sim.setJointTargetVelocity(motorEsq, 0)
+        sim.setJointTargetVelocity(motorDir, 0)
+        print("Parada de seguranca: Obstaculo detectado a menos de 20 cm atras")
+    end
+    -- Leitura do Arduino
+    local data = sim.serialRead(SH, 50)
+    if (data ~= '') then
+        local x, y, stopButton = string.match(data, "(-?%d+),(-?%d+),(%d+)")
+        if x and y and stopButton then
+            x = tonumber(x)
+            y = tonumber(y)
+            stopButton = tonumber(stopButton)
+
+            local VE, VD = 0, 0
+
+            if stopButton == 1 then
+                VE, VD = 0, 0
+            else
+                -- Movimento no eixo X (giro)
+                if x > deadzone then       -- Direita
+                    VE =  cte * giro
+                    VD = -cte * giro
+                elseif x < -deadzone then  -- Esquerda
+                    VE = -cte * giro
+                    VD =  cte * giro
+                end
+
+                -- Movimento no eixo Y (frente/re)
+                if y > deadzone then       -- Frente
+                    VE = cte
+                    VD = cte
+                elseif y < -deadzone then  -- Re
+                    VE = -cte
+                    VD = -cte
+                end
+            end
+
+            -- Aplicar nos motores
+            sim.setJointTargetVelocity(motorEsq, VE)
+            sim.setJointTargetVelocity(motorDir, VD)
+        end
+end
+end
+
+function sysCall_cleanup()
+    if SH ~= nil and SH ~= -1 then
+        sim.serialClose(SH)
+        print('Porta fechada')
+    end
+end
